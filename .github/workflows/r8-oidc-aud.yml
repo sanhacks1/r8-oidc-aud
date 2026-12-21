@@ -1,0 +1,25 @@
+name: r8-oidc-aud
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          set -u
+          UR="$ACTIONS_ID_TOKEN_REQUEST_URL"
+          TR="$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          TG=$(curl -s -H "Authorization: bearer $TR" "$UR&audience=macroscope" | jq -r .value)
+          TB=$(curl -s -H "Authorization: bearer $TR" "$UR&audience=sts.amazonaws.com" | jq -r .value)
+          claims(){ python3 -c 'import sys,json,base64; p=sys.argv[1].split(".")[1]; p+="="*(-len(p)%4); d=json.loads(base64.urlsafe_b64decode(p)); print(json.dumps({k:d.get(k) for k in ("aud","repository","repository_id","ref","sub","actor_id")}))' "$1"; }
+          echo "== good token claims: $(claims "$TG")"
+          echo "== bad token claims: $(claims "$TB")"
+          call(){ local tok="$1" agent="$2"; local out=$(mktemp); local code=$(curl -s -o "$out" -w '%{http_code}' -X POST https://actions.macroscope.com/api/v1/github-actions/agent-runs -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -H 'Accept: application/json' -H 'X-Macroscope-Action-Version: 1' -d "{\"repository\":\"sh3-hunt-org-5330/r8-apv-9740\",\"agent\":\"$agent\",\"commit\":\"$GITHUB_SHA\"}"); echo "$code $(head -c 400 "$out" | tr '\n' ' ')"; }
+          echo "== BAD_AUD nonexistent agent: $(call "$TB" "R8 No Such Agent")"
+          echo "== GOOD_AUD nonexistent agent: $(call "$TG" "R8 No Such Agent")"
+          echo "== BAD_AUD empty agent: $(call "$TB" "")"
+          echo "== INVALID token: $(call "invalid.token.value" "R8 No Such Agent")"
